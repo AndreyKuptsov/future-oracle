@@ -48,10 +48,12 @@ export type PredictionDetail = {
 
 export type HistoryItem = {
   prediction_id: number;
+  asset: string;
   direction: Direction;
   confidence: number;
   risk_level: RiskLevel | null;
   score: number | null;
+  synthetic: boolean;
   created_at: string;
   target_datetime: string;
   status: "pending" | "correct" | "wrong";

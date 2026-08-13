@@ -86,10 +86,12 @@ def get_history(asset: str, db: Session = Depends(get_db)):
         args = json.loads(prediction.arguments_json)
         items.append({
             "prediction_id": prediction.id,
+            "asset": prediction.asset,
             "direction": prediction.direction,
             "confidence": prediction.confidence,
             "risk_level": prediction.risk_level,
             "score": args.get("score"),
+            "synthetic": bool(args.get("synthetic_demo")),
             "created_at": prediction.created_at.isoformat(),
             "target_datetime": prediction.target_datetime.isoformat(),
             "status": status,

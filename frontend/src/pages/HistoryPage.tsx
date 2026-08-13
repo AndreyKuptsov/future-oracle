@@ -129,6 +129,15 @@ export default function HistoryPage() {
               </div>
             )}
 
+            {data.predictions.some((p) => p.synthetic) && (
+              <div className="bg-amber-500/5 border border-amber-500/20 rounded-lg px-4 py-3 text-xs text-amber-200/80 mb-4 leading-relaxed">
+                Часть записей помечена «демо-сид»: synthetic-прогнозы из
+                <span className="font-mono"> backend/scripts/seed_demo_history.py</span> для наглядной проверки
+                механизма correct/wrong. Фактическое изменение цены для них реально считается resolve-шагом
+                по текущей цене CoinGecko — только сами прогнозы вымышленные.
+              </div>
+            )}
+
             {data.resolved_count === 0 && data.predictions.length > 0 && (
               <div className="bg-slate-800/50 border border-slate-700 rounded-lg px-4 py-3 text-xs text-slate-400 mb-4">
                 Точность появится автоматически, когда срок прогноза истечёт: система сравнит
@@ -154,6 +163,11 @@ export default function HistoryPage() {
                         {p.direction === "up" ? "↑ Рост" : "↓ Падение"} · {p.confidence}%
                       </span>
                       <StatusBadge status={p.status} />
+                      {p.synthetic && (
+                        <span className="text-[10px] text-amber-400 border border-amber-500/30 bg-amber-500/10 rounded-full px-2 py-0.5">
+                          демо-сид
+                        </span>
+                      )}
                       {p.risk_level && (
                         <span className="text-xs text-slate-500">риск: {p.risk_level}</span>
                       )}

@@ -46,6 +46,21 @@ python -m scripts.fetch_fear_greed  # alternative.me
 Автообновление — APScheduler: сбор данных и пересчёт прогнозов раз в час
 (интервал настраивается через `FETCH_INTERVAL_MINUTES` в `.env`, по умолчанию 60).
 
+### Демо-история для мгновенной проверки самопроверки
+
+Реальные прогнозы проверяются только после истечения их 24-часового срока, поэтому в свежей БД
+история точности будет пустой. Чтобы сразу увидеть механизм correct/wrong + объяснение ошибки:
+
+```bash
+cd backend
+python -m scripts.seed_demo_history
+```
+
+Скрипт создаёт **помеченные `synthetic_demo`** прогнозы в прошлом и по-настоящему запускает
+resolve-шаг: фактическое изменение цены берётся с CoinGecko относительно `reference_price_usd`
+из arguments. Записи отмечены как «демо-сид» в БД, в API (`history[].synthetic`) и в UI — это
+вымышленные прогнозы для наглядности, а не настоящие.
+
 ### Frontend
 
 ```bash
@@ -136,8 +151,8 @@ confidence      = (1 − 0.4016) × 100 = 59.8%
 ## Самопроверка
 
 `backend/app/services/resolve.py` находит прогнозы с истёкшим `target_datetime`, ещё не проверенные
-(outer join с `prediction_history`), берёт фактическую цену CoinGecko и считает процент изменения
-относительно `reference_price_usd` из `arguments_json`:
+(outer join с `prediction_history`), берёт фактическую цену CoinGecko (один запрос на все активы,
+чтобы не упереться в лимит API) и считает процент изменения относительно `reference_price_usd` из `arguments_json`:
 
 ```
 actual_change = (текущая цена − reference_price_usd) / reference_price_usd × 100

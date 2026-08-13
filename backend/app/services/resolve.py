@@ -16,6 +16,28 @@ from app.models.tables import Prediction, PredictionHistory
 
 ASSET_IDS = {"BTC": "bitcoin", "ETH": "ethereum", "SOL": "solana"}
 
+_prices_cache: dict[str, float] | None = None
+
+
+def _fetch_all_prices() -> dict[str, float]:
+    """Текущие цены всех активов одним запросом (бережём лимит CoinGecko)."""
+    global _prices_cache
+    if _prices_cache is None:
+        response = httpx.get(
+            "https://api.coingecko.com/api/v3/simple/price",
+            params={
+                "ids": ",".join(ASSET_IDS.values()),
+                "vs_currencies": "usd",
+            },
+            timeout=20.0,
+        )
+        response.raise_for_status()
+        data = response.json()
+        _prices_cache = {
+            ticker: float(data[asset_id]["usd"]) for ticker, asset_id in ASSET_IDS.items()
+        }
+    return _prices_cache
+
 
 def get_actual_price_change(asset: str, prediction: Prediction) -> float:
     """Текущая цена по CoinGecko против цены на момент прогноза, в процентах."""
@@ -23,17 +45,10 @@ def get_actual_price_change(asset: str, prediction: Prediction) -> float:
     reference = args.get("reference_price_usd")
     if not reference:
         raise ValueError("нет reference_price_usd в arguments_json — пропускаю проверку")
-    asset_id = ASSET_IDS.get(asset)
-    if not asset_id:
+    prices = _fetch_all_prices()
+    if asset not in prices:
         raise ValueError(f"неизвестный актив {asset}")
-
-    response = httpx.get(
-        "https://api.coingecko.com/api/v3/simple/price",
-        params={"ids": asset_id, "vs_currencies": "usd"},
-        timeout=20.0,
-    )
-    response.raise_for_status()
-    current = float(response.json()[asset_id]["usd"])
+    current = prices[asset]
     return (current - reference) / reference * 100.0
 
 
@@ -61,6 +76,8 @@ def _build_error_note(prediction: Prediction, actual_change: float, actual_direc
 
 
 def resolve_due_predictions(db: Session):
+    global _prices_cache
+    _prices_cache = None  # каждый прогон — один свежий запрос к CoinGecko
     now = datetime.utcnow()
     due = (
         db.query(Prediction)
