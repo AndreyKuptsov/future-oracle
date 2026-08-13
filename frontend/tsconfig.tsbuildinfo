@@ -1,1 +1,0 @@
-{"root":["./src/app.tsx","./src/main.tsx","./src/api/client.ts","./src/components/badges.tsx","./src/components/confidencebar.tsx","./src/lib/format.ts","./src/pages/assetdetailpage.tsx","./src/pages/assetlistpage.tsx","./src/pages/historypage.tsx"],"version":"5.9.3"}
