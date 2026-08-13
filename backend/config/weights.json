@@ -1,0 +1,15 @@
+{
+  "weights": {
+    "price_change_24h": 0.35,
+    "volume_change_24h": 0.15,
+    "news_sentiment": 0.35,
+    "fear_greed_norm": 0.15
+  },
+  "sigmoid_k": 3,
+  "risk_thresholds": {
+    "high_score_abs_below": 0.15,
+    "low_score_abs_above": 0.4
+  },
+  "prediction_horizon_hours": 24,
+  "assets": ["BTC", "ETH", "SOL"]
+}
