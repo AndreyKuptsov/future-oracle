@@ -131,7 +131,7 @@ def _gdelt_articles(query: str, start: datetime | None = None,
         settings.gdelt_url,
         params=params,
         timeout=30.0,
-        headers={"User-Agent": "FutureLens/0.1 (research demo)"},
+        headers={"User-Agent": "FutureOracle/0.1 (research demo)"},
     )
     response.raise_for_status()
     _gdelt_success()

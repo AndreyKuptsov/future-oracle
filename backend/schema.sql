@@ -1,4 +1,4 @@
--- FutureLens DB schema
+-- Future Oracle DB schema
 -- SQLite (PostgreSQL совместимо с минимальными правками типов)
 
 CREATE TABLE IF NOT EXISTS sources (

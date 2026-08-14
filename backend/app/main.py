@@ -29,7 +29,7 @@ async def lifespan(app: FastAPI):
     scheduler.shutdown()
 
 
-app = FastAPI(title="FutureLens API", lifespan=lifespan)
+app = FastAPI(title="Future Oracle API", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,

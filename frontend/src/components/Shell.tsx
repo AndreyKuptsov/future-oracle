@@ -30,10 +30,10 @@ export default function Shell({
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
           <div className="flex items-center gap-4">
             <NavLink to="/" className="flex items-center gap-2">
-              <img src="/icon.png" alt="FutureLens" className="h-8 w-8 rounded-lg" />
+              <img src="/icon.png" alt="Future Oracle" className="h-8 w-8 rounded-lg" />
               <div>
                 <div className="text-lg font-bold leading-tight tracking-tight">
-                  Future<span className="text-indigo-400">Lens</span>
+                  Future <span className="text-indigo-400">Oracle</span>
                 </div>
                 <div className="text-[11px] text-slate-400">{subtitle}</div>
               </div>
