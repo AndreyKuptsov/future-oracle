@@ -88,6 +88,11 @@ export default function Shell({
       </nav>
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">{children}</main>
+
+      <footer className="border-t border-slate-800 py-4 text-center text-[11px] text-slate-500">
+        Учебный прототип. Не является финансовой рекомендацией: реальные деньги и торговые операции
+        не используются, проект не обещает доходность.
+      </footer>
     </div>
   );
 }
