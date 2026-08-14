@@ -1,114 +1,77 @@
 """
-Проверяет прогнозы, у которых истёк target_datetime: сверяет предсказанное направление
-с реальным изменением цены и пишет результат в prediction_history.
-Это ответ на пункт ТЗ "как система понимает, что ошиблась".
+Разрешение прогнозов: когда рынок закрылся и известно его резолюция (побеждающий
+исход), берём последний прогноз по этому рынку, созданному до закрытия, и
+выставляем результат: Brier Score и Log Loss против фактического исхода, плюс
+Brier для market prior (baseline — даёт ли модель прибавку к рынку).
 
-Фактическое изменение считается так: (текущая цена CoinGecko - reference_price_usd,
-сохранённый в arguments_json при создании прогноза) / reference_price_usd * 100.
+Ответ на пункт ТЗ «система должна уметь признавать ошибку».
 """
-import json
-from datetime import datetime
+import math
 
-import httpx
 from sqlalchemy.orm import Session
 
-from app.models.tables import Prediction, PredictionHistory
-
-ASSET_IDS = {"BTC": "bitcoin", "ETH": "ethereum", "SOL": "solana"}
-
-_prices_cache: dict[str, float] | None = None
+from app.models.tables import Market, Prediction, PredictionResult
+from app.services.predict import outcome_labels
+from app.utils import utcnow
 
 
-def _fetch_all_prices() -> dict[str, float]:
-    """Текущие цены всех активов одним запросом (бережём лимит CoinGecko)."""
-    global _prices_cache
-    if _prices_cache is None:
-        response = httpx.get(
-            "https://api.coingecko.com/api/v3/simple/price",
-            params={
-                "ids": ",".join(ASSET_IDS.values()),
-                "vs_currencies": "usd",
-            },
-            timeout=20.0,
-        )
-        response.raise_for_status()
-        data = response.json()
-        _prices_cache = {
-            ticker: float(data[asset_id]["usd"]) for ticker, asset_id in ASSET_IDS.items()
-        }
-    return _prices_cache
+def _actual_value(actual_outcome: str, first_label: str) -> float:
+    return 1.0 if actual_outcome.lower() == first_label.lower() else 0.0
 
 
-def get_actual_price_change(asset: str, prediction: Prediction) -> float:
-    """Текущая цена по CoinGecko против цены на момент прогноза, в процентах."""
-    args = json.loads(prediction.arguments_json)
-    reference = args.get("reference_price_usd")
-    if not reference:
-        raise ValueError("нет reference_price_usd в arguments_json — пропускаю проверку")
-    prices = _fetch_all_prices()
-    if asset not in prices:
-        raise ValueError(f"неизвестный актив {asset}")
-    current = prices[asset]
-    return (current - reference) / reference * 100.0
+def _score(predicted_prob: float, actual: float) -> dict:
+    p = max(0.0001, min(0.9999, predicted_prob))
+    brier = (p - actual) ** 2
+    log_loss = -(actual * math.log(p) + (1 - actual) * math.log(1 - p))
+    return {"brier": round(brier, 6), "log_loss": round(log_loss, 6)}
 
 
-def _build_error_note(prediction: Prediction, actual_change: float, actual_direction: str) -> str:
-    """Объяснение, почему прогноз не сработал: какие сигналы 'соврали'."""
-    args = json.loads(prediction.arguments_json)
-    failed = []
-    for item in args.get("metrics", []):
-        value = item.get("value", 0.0)
-        if abs(value) < 0.15:
-            continue
-        signal_dir = "вверх" if value > 0 else "вниз"
-        if signal_dir != actual_direction:
-            failed.append(f"«{item['label']}» ({value:+.2f}) указывал {signal_dir}")
-    note = (
-        f"Предсказали {prediction.direction}, по факту {actual_direction} ({actual_change:+.2f}%). "
-    )
-    if failed:
-        note += "Не подтвердились сигналы: " + "; ".join(failed) + ". "
-    note += (
-        "Возможные причины: новость уже была отыграна рынком раньше, движение задаётся BTC "
-        "и перетягивает весь рынок, либо сработали внешние факторы (ликвидации, макроэкономика)."
-    )
-    return note
-
-
-def resolve_due_predictions(db: Session):
-    global _prices_cache
-    _prices_cache = None  # каждый прогон — один свежий запрос к CoinGecko
-    now = datetime.utcnow()
-    due = (
-        db.query(Prediction)
-        .filter(Prediction.target_datetime <= now)
-        .outerjoin(PredictionHistory)
-        .filter(PredictionHistory.id.is_(None))  # ещё не проверялись
+def resolve_markets(db: Session) -> int:
+    """Проверяет закрытые рынки с резолюцией, у которых есть прогноз без результата."""
+    now = utcnow()
+    resolved = 0
+    markets = (
+        db.query(Market)
+        .filter(Market.status == "closed", Market.resolution.isnot(None))
         .all()
     )
-    resolved = 0
-    for prediction in due:
-        try:
-            actual_change = get_actual_price_change(prediction.asset, prediction)
-        except (ValueError, httpx.HTTPError) as e:
-            print(f"[resolve] skip prediction {prediction.id}: {e}")
+    for market in markets:
+        prediction = (
+            db.query(Prediction)
+            .filter(
+                Prediction.market_id == market.id,
+                Prediction.created_at <= market.end_at,
+            )
+            .order_by(Prediction.created_at.desc(), Prediction.id.desc())
+            .first()
+        )
+        if prediction is None:
+            continue
+        if prediction.result is not None:
             continue
 
-        actual_direction = "up" if actual_change >= 0 else "down"
-        status = "correct" if actual_direction == prediction.direction else "wrong"
-        error_note = None
-        if status == "wrong":
-            error_note = _build_error_note(prediction, actual_change, actual_direction)
+        labels = outcome_labels(market)
+        if not labels:
+            continue
+        first_label, second_label = labels
 
-        db.add(PredictionHistory(
+        actual = _actual_value(market.resolution, first_label)
+        scores = _score(prediction.predicted_probability, actual)
+        snapshot = __import__("json").loads(prediction.features_snapshot)
+        market_prior = snapshot.get("market_probability")
+
+        db.add(PredictionResult(
             prediction_id=prediction.id,
-            status=status,
-            actual_price_change=round(actual_change, 4),
             resolved_at=now,
-            error_note=error_note,
+            actual_outcome=market.resolution,
+            is_correct=int(prediction.predicted_outcome.lower() == market.resolution.lower()),
+            brier_score=scores["brier"],
+            log_loss=scores["log_loss"],
+            market_brier=round((market_prior - actual) ** 2, 6) if market_prior is not None else None,
         ))
         resolved += 1
+
     db.commit()
     if resolved:
-        print(f"[resolve] checked predictions: {resolved}")
+        print(f"[resolve] resolved {resolved} predictions")
     return resolved

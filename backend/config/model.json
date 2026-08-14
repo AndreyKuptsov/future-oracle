@@ -1,0 +1,32 @@
+{
+  "model_version": "logit-v1",
+  "logit_weights": {
+    "news": 0.20,
+    "momentum": 0.15,
+    "news_growth": 0.05
+  },
+  "signal_norms": {
+    "momentum_change_for_full_scale": 0.20,
+    "news_growth_for_full_scale": 3.0,
+    "tone_scale": 10.0
+  },
+  "confidence_weights": {
+    "data_quality": 0.40,
+    "market_liquidity": 0.25,
+    "signal_agreement": 0.20,
+    "data_freshness": 0.15
+  },
+  "quality_norms": {
+    "news_articles_good_count": 20,
+    "price_points_good_count": 100,
+    "liquidity_good_usd": 100000.0,
+    "spread_good": 0.02,
+    "freshness_good_hours": 24,
+    "news_window_hours": 72,
+    "price_history_hours": 168
+  },
+  "risk_thresholds": {
+    "risk_low_below": 25.0,
+    "risk_medium_below": 50.0
+  }
+}

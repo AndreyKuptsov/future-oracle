@@ -1,19 +1,24 @@
-# Future Oracle — предсказатель цены криптовалют
+# FutureLens — объяснимый движок прогнозов для рынков предсказаний
 
-> Прогноз учебный. Не является финансовой рекомендацией. Реальные деньги и торговые операции
+> Учебный прототип. Не является финансовой рекомендацией. Реальные деньги и торговые операции
 > в проекте не используются. Проект демонстрирует архитектуру и объяснимую логику, а не обещает доходность.
 
 ## Что это
 
-Прототип сервиса, который раз в час собирает реальные данные о крипторынке (цены, объёмы,
-новостные заголовки, индекс страха и жадности), считает по прозрачной формуле направление цены
-BTC / ETH / SOL на следующие 24 часа и показывает **уверенность, риск и разбор «из чего сложился
-прогноз»** — какие сигналы и с каким весом повлияли на итог. После истечения срока система
-сама сверяет прогноз с фактической ценой и копит историю точности (correct/wrong + Brier score).
+FutureLens берёт **активные рынки предсказаний Polymarket** (Gamma API), тянет историю цен с
+**CLOB API**, связывает с ними **новости** (GDELT с RSS-фолбэком) и раз в час считает по прозрачной
+формуле вероятность исхода каждого рынка. Каждый прогноз хранит **снапшот признаков и объяснение**:
+любую цифру можно воспроизвести из данных, существовавших на момент расчёта.
 
-Тема выбрана потому, что задача требует объяснимого «предсказания» на реальных данных из 2+
-источников, а крипторынок даёт бесплатные открытые API без ключей — достаточно для демонстрации
-всего пути данных `raw → normalized → prediction → history`.
+- **Рынки** — карточки с рыночной вероятностью, прогнозом модели и сдвигом в п.п.
+- **Карточка рынка** — история цены, разбор сигналов (вклад каждого в прогноз), факторы риска,
+  компоненты уверенности, релевантные новости.
+- **Эффективность** — accuracy, Brier Score, Log Loss, калибровка (10 корзин) и сравнение с
+  baseline (сам рыночный prior) для **бэктеста** по закрытым рынкам и **живых** resolved-прогнозов.
+
+Модель детерминирована: одни и те же признаки всегда дают один и тот же прогноз (никакого LLM в
+арифметике прогноза). Confidence — это не вероятность исхода, а отдельная оценка надёжности
+сигналов (качество данных + ликвидность + согласованность сигналов + свежесть данных).
 
 ## Как запустить
 
@@ -24,42 +29,24 @@ cd backend
 python -m venv .venv
 # Windows: .\.venv\Scripts\activate   |  Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
-copy .env.example .env   # Windows (или cp .env.example .env) — заполнить LLM_API_KEY по желанию
+cp .env.example .env
 uvicorn app.main:app --reload
 ```
 
-Схема БД (`schema.sql`) применяется автоматически при старте приложения. Чтобы сразу наполнить
-БД данными и получить прогнозы (не ждать первого часового срабатывания планировщика):
+Схема БД (`schema.sql`) применяется автоматически при старте. Чтобы сразу наполнить БД и получить
+прогнозы, не дожидаясь часового планировщика:
 
 ```bash
-curl -X POST http://localhost:8000/internal/run-pipeline
+curl -X POST http://localhost:8000/admin/sync       # активные рынки + прогнозы
+curl -X POST http://localhost:8000/admin/backtest   # бэктест по закрытым рынкам (T−24h)
 ```
 
-Можно выполнять этапы по отдельности — каждый скрипт запускается руками из `backend/`:
-
-```bash
-python -m scripts.fetch_prices      # CoinGecko
-python -m scripts.fetch_news        # RSS-фиды
-python -m scripts.fetch_fear_greed  # alternative.me
-```
-
-Автообновление — APScheduler: сбор данных и пересчёт прогнозов раз в час
-(интервал настраивается через `FETCH_INTERVAL_MINUTES` в `.env`, по умолчанию 60).
-
-### Демо-история для мгновенной проверки самопроверки
-
-Реальные прогнозы проверяются только после истечения их 24-часового срока, поэтому в свежей БД
-история точности будет пустой. Чтобы сразу увидеть механизм correct/wrong + объяснение ошибки:
+Тесты (модель, признаки, resolve, статистика, API — без сети):
 
 ```bash
 cd backend
-python -m scripts.seed_demo_history
+python -m pytest -q
 ```
-
-Скрипт создаёт **помеченные `synthetic_demo`** прогнозы в прошлом и по-настоящему запускает
-resolve-шаг: фактическое изменение цены берётся с CoinGecko относительно `reference_price_usd`
-из arguments. Записи отмечены как «демо-сид» в БД, в API (`history[].synthetic`) и в UI — это
-вымышленные прогнозы для наглядности, а не настоящие.
 
 ### Frontend
 
@@ -69,134 +56,125 @@ npm install
 npm run dev
 ```
 
-UI доступен на http://localhost:5173, API на http://localhost:8000.
+UI на http://localhost:5173, API на http://localhost:8000.
 
 ## Источники данных
 
-| Источник | Что берём | Нужен ключ? | Частота |
+| Источник | Что берём | Ключ? | Примечание |
 |---|---|---|---|
-| CoinGecko `/coins/markets` (BTC, ETH, SOL) | `price_usd`, `price_change_percentage_24h`, `volume_24h` | нет | раз в час |
-| RSS: CoinTelegraph, CoinDesk, Decrypt | заголовки новостей | нет | раз в час |
-| alternative.me Fear & Greed Index | индекс 0–100 | нет | раз в час |
-| LLM (z.ai GLM-5.2, OpenAI-совместимый) | тональность заголовка для актива | да (`LLM_API_KEY`) | на лету, по каждому заголовку |
+| Polymarket Gamma `/markets` | активные и resolved рынки: вопрос, исходы, цены, объём, ликвидность, спред, даты | нет | категория выводится эвристикой (в API `category: null`) |
+| Polymarket CLOB `/prices-history` | история цены исхода (`fidelity=3600`, `interval=max`) | нет | параметр `market` = **token_id исхода**, не conditionId |
+| GDELT DOC API | новости по ключевым словам рынка, tone | нет | жёсткий rate-limit 1/5с; после 3 подряд 429 circuit breaker на 5 минут |
+| RSS-фолбэк: CoinTelegraph, CoinDesk, Decrypt, The Guardian | заголовки, где есть ключевое слово | нет | лексический сентимент (`services/sentiment.py`), фиды кэшируются 15 минут |
 
-## Структура БД
-
-Полная схема — `backend/schema.sql`. Путь данных:
+## Путь данных
 
 ```
-sources (справочник источников)
-  └─ raw_records (сырые ответы API/RSS, payload_json + fetched_at + source_id FK)
-        └─ normalized_metrics (price_change_24h, volume_change_24h, news_sentiment, fear_greed_norm)
-              └─ predictions (направление, уверенность, риск, arguments_json)
-                    └─ prediction_history (status correct/wrong, фактическое изменение, error_note)
-news_analyses — разбор каждого новостного заголовка (score + комментарий), связь с прогнозом
-                через asset, чтобы карточка показывала «какие новости и как повлияли»
+Polymarket Gamma/CLOB + GDELT/RSS
+  │
+  ▼
+markets + market_outcomes + market_snapshots + price_history   (services/polydata.py)
+  │
+  ▼
+news_articles + market_news (relevance + sentiment)            (services/news.py)
+  │
+  ▼
+features (без look-ahead: только данные до момента расчёта)     (services/features.py)
+  │
+  ▼
+predictions (p, outcome, confidence, risk, features_snapshot,
+             explanation JSON)                                  (services/predict.py)
+  │
+  ▼
+prediction_results / backtest_results (resolve + бэктест)       (services/resolve.py, backtest.py)
+  │
+  ▼
+statistics: accuracy, Brier, Log Loss, калибровка, baseline     (services/statistics.py)
 ```
 
-Связи — внешние ключи: `raw_records.source_id → sources.id`,
-`normalized_metrics.source_record_id → raw_records.id`,
-`prediction_history.prediction_id → predictions.id`.
+Полная схема — `backend/schema.sql`. Сырые ответы API сохраняются в `raw_records` со ссылкой на
+`sources` (можно перепроверить любой расчёт по исходному payload).
 
 ## Алгоритм
 
-Формула и веса живут в `backend/config/weights.json` (в коде не хардкодятся):
+Веса живут в `backend/config/model.json` (в коде не хардкодятся):
 
-| Сигнал | Вес | Как нормализуется |
+```
+logit_market   = logit(p_market)                 # рынок — главный prior
+adjustment     = w_news·news + w_momentum·momentum + w_growth·growth_signal
+logit_pred     = logit_market + adjustment
+p_pred         = sigmoid(logit_pred)
+outcome        = first_outcome, если p_pred ≥ 0.5, иначе second_outcome
+```
+
+| Сигнал | Вес | Нормировка |
 |---|---|---|
-| `price_change_24h` | 0.35 | `price_change_percentage_24h / 20`, клип [-1, 1] |
-| `volume_change_24h` | 0.15 | изменение объёма к предыдущему raw-снимку, `%/50`, клип [-1, 1] |
-| `news_sentiment` | 0.35 | средняя тональность заголовков за 24ч, упоминающих актив |
-| `fear_greed_norm` | 0.15 | `(index − 50) / 50` |
+| `news_sentiment` (GDELT tone или лексика) | 0.20 | клип [-1, 1] |
+| `price_momentum` (изменение цены за 24ч) | 0.15 | `change_24h / 0.2`, клип |
+| `news_growth` (число статей: текущее к предыдущим 24ч) | 0.05 | `/ 3.0`, клип |
 
-```
-score           = Σ (весᵢ × сигналᵢ)
-probability_up  = sigmoid(sigmoid_k × score),  sigmoid_k = 3
-direction       = up, если probability_up ≥ 0.5, иначе down
-confidence (%)  = probability_up × 100  (или (1 − p) × 100 для down)
-```
+Confidence (0–100) = 40% качество данных + 25% ликвидность + 20% согласованность сигналов +
+15% свежесть данных. Risk = 100 − confidence (low < 25, medium < 50, иначе high).
 
-Риск (уровень + текстовая причина) — отдельная ось от уверенности:
-- **high**, если `|score| < 0.15` (сигналы слабые) или цена и новостной фон противоречат друг другу;
-- **low**, если `|score| ≥ 0.40` и сигналы согласованы;
-- иначе **medium**.
+Особенности, зафиксированные при разработке:
 
-Решения при неоднозначностях ТЗ (задокументированы, см. также код):
-1. Формат `arguments_json` — объект `{"score", "probability_up", "metrics": [...], "news": [...], "reference_price_usd"}`. `reference_price_usd` сохраняется в момент расчёта, чтобы шаг самопроверки сравнивал прогноз с ценой **на момент прогноза**, а не с сегодняшней.
-2. Если сигнал (кроме цены) отсутствует — берём нейтральное значение 0 и помечаем это комментарием в аргументах; прогноз не блокируем. Блокируемся только при отсутствии главного сигнала — цены.
+1. **Исходы не всегда Yes/No** (Over/Under, кандидат A/B). Вероятность модели — это вероятность
+   **первого** исхода рынка; прогнозный исход сравнивается с резолюцией рынка без учёта регистра.
+   Accuracy/Brier считаются корректно для любых бинарных рынков.
+2. **Защита от look-ahead** в бэктесте: признаки считаются на момент T−24h только по данным
+   с `timestamp/published_at ≤ T−24h`; новости, опубликованные «в будущем», игнорируются.
+3. **Baseline** — рыночный prior как «прогноз» (там, где он сохранён в бэктест-записи): видно,
+   даёт ли модель прибавку к рынку.
+4. **Бэктест** берёт closed+resolved рынки Polymarket, восстанавливает состояние на T−24h и гоняет
+   ту же модель; результат — `backtest_results` (skipped: не хватает истории цен до T−24h или
+   резолюция ещё не известна).
 
 ## Какие цифры должны сходиться
 
-Реальный пример для BTC на 2026-08-13 (значения из БД, вклад — `вес × сигнал`):
+Пример из живых данных (market id 1, 2026-08-13): рыночная вероятность ~0.4%, новостной сигнал
+позитивный, модель сдвинула вероятность до ~2% (NO). В карточке рынка видно `delta_pp` и вклад
+каждого сигнала в п.п. Чтобы проверить вручную: открыть `predictions.explanation` в SQLite и
+подставить `market_prior`, `signals[].value` и веса из `config/model.json` в формулу
+`sigmoid(logit(prior) + Σ wᵢ·сигналᵢ)` — расхождений быть не должно.
 
-| Сигнал | value (в БД) | вес | вклад |
-|---|---|---|---|
-| изменение цены за 24ч | −0.055 | 0.35 | −0.019 |
-| изменение объёма торгов | −0.004 | 0.15 | −0.001 |
-| тональность новостей | −0.143 | 0.35 | −0.050 |
-| индекс страха/жадности | −0.42 | 0.15 | −0.063 |
+## Самопроверка и калибровка
 
-```
-score           = −0.055·0.35 − 0.004·0.15 − 0.143·0.35 − 0.42·0.15 = −0.1329
-probability_up  = sigmoid(3 × (−0.1329)) = 1 / (1 + e^(0.3987)) = 0.4016
-direction       = down (0.4016 < 0.5)
-confidence      = (1 − 0.4016) × 100 = 59.8%
-```
-
-Именно это и показывается в карточке прогноза BTC (`/assets/BTC/prediction`): score −0.1329,
-уверенность 59.8%, направление down. Чтобы проверить вручную: посмотреть `normalized_metrics`
-в SQLite, подставить числа в формулу выше и сравнить со `score`/`probability_up`/`confidence` из
-`predictions.arguments_json` — расхождений быть не должно.
-
-## Самопроверка
-
-`backend/app/services/resolve.py` находит прогнозы с истёкшим `target_datetime`, ещё не проверенные
-(outer join с `prediction_history`), берёт фактическую цену CoinGecko (один запрос на все активы,
-чтобы не упереться в лимит API) и считает процент изменения относительно `reference_price_usd` из `arguments_json`:
-
-```
-actual_change = (текущая цена − reference_price_usd) / reference_price_usd × 100
-status        = correct, если знак совпал с предсказанным направлением, иначе wrong
-```
-
-Для `wrong` формируется `error_note` — какие именно сигналы «соврали» (например, новости давали
-позитив, а цена упала). Точность по активу = доля correct среди проверенных; дополнительно считается
-Brier score (среднеквадратичная ошибка между прогнозной вероятностью и исходом 0/1), чтобы
-учитывать не только «угадал/не угадал», но и уверенность прогноза. Всё это отдаётся через
-`GET /assets/{asset}/history` и показывается на экране «История».
-
-## Что использовано из AI
-
-- Только **sentiment-анализ новостных заголовков** (`backend/app/services/sentiment.py`).
-- Модель по умолчанию — **GLM-5.2** (z.ai, OpenAI-совместимый endpoint), меняется через
-  `LLM_API_URL` / `LLM_MODEL` в `.env`. Другой арифметики или «магии» в AI нет: прогноз всегда
-  считается по формуле из сохранённых метрик.
-- **Проверка руками:** LLM просили вернуть score в [-1, 1] и текстовое объяснение; результат
-  сравнивался с интуитивным прочтением заголовка. В `news_analyses` хранится и сам score, и
-  комментарий — их можно открыть и перепроверить.
-- **Ограничение, найденное в ходе разработки:** без `LLM_API_KEY` проект работает на лексическом
-  fallback (счётчик позитивных/негативных слов) и явно помечает такие оценки `used_llm = false`
-  («без AI»). Это честный путь для проверки без ключа, но оценки грубее LLM. Скриншоты в репозитории
-  сняты именно в этом режиме (ключа нет), поэтому в карточке BTC/SOL у новостей стоит метка «без AI».
+- `services/resolve.py` — когда рынок закрылся и известна резолюция, берёт последний прогноз,
+  созданный до закрытия, и считает `is_correct`, Brier Score, Log Loss и market Brier (для baseline).
+- `services/statistics.py` — агрегирует accuracy, Brier, Log Loss по 10 корзинам калибровки;
+  сравнивает accuracy/Brier модели с baseline по тем же прогнозам.
+- Калибровка показывается на экранах «Дашборд» и «Эффективность».
 
 ## Известные ограничения / что не сделано
 
-- Прогноз на 24ч вперёд по сигналам за те же 24ч — простая rule-based модель: на длинных горизонтах
-  качество слабое, это демонстрация подхода, а не система для торговли.
-- Без `LLM_API_KEY` тональность новостей — грубый лексический fallback (см. выше).
-- Планировщик и тесты запуска в один поток SQLite: при реальном пилоте — PostgreSQL.
-- Нет автосамокалибровки весов `weights.json` (осознанно, границы MVP) — можно пересчитывать
-  веса по накопленной accuracy, но это «дальнейшее развитие».
-- Уязвимости dev-зависимостей фронтенда (`esbuild`/`vite` в dev-режиме) — не влияют на
-  production-бандл; форс-апгрейд до vite 8 является breaking change и вынесен за рамки.
-- Кнопки «перезапустить pipeline» из UI нет — только `POST /internal/run-pipeline` (намеренно:
-  эндпоинт внутренний, для демо-перезапуска).
+- **GDELT** с этого IP стабильно отдаёт 429 — работает RSS-фолбэк; исторические новости для бэктеста
+  сейчас недоступны (сигнал новостей в бэктесте = 0, модель опирается на prior + momentum).
+- Простая rule-based logit-модель: на длинных горизонтах качество слабое — это демонстрация подхода.
+- SQLite в один поток: при реальном пилоте — PostgreSQL.
+- Нет автосамокалибровки весов `model.json` (осознанно, границы MVP).
+- Разрешение закрытых рынков тянется по факту синка; `umaResolutionStatus` не фильтруется жёстко —
+  возможны рынки без резолюции (пропускаются).
+- Кнопки «запустить pipeline» из UI нет — только `POST /admin/sync` / `/admin/backtest`
+  (эндпоинты служебные).
 
-## Скриншоты
+## Структура репозитория
 
-| Экран | Файл |
-|---|---|
-| Список активов | `docs/screenshots/1_list.png` |
-| Карточка прогноза BTC | `docs/screenshots/2_detail_btc.png` |
-| История точности BTC | `docs/screenshots/3_history_btc.png` |
-| Карточка прогноза SOL | `docs/screenshots/4_detail_sol.png` |
+```
+backend/
+  app/
+    main.py                 # FastAPI + APScheduler (run_full_pipeline)
+    config.py, config/model.json
+    database.py, utils.py
+    models/tables.py
+    routers/                # markets, predictions, statistics, admin
+    services/               # polydata, news, sentiment, features, predict,
+                            # resolve, statistics, backtest, pipeline
+  schema.sql, requirements.txt, .env.example
+  tests/                    # helpers, conftest, test_{predict,features,resolve,statistics,api}
+frontend/
+  src/
+    api/client.ts           # типы + запросы
+    hooks/useApi.ts         # поллинг, refresh, lastUpdatedAt
+    components/             # Shell, ProbabilityBar, SignalsPanel, CalibrationChart, ...
+    pages/                  # Dashboard, Markets, MarketDetail, Performance
+```
