@@ -60,13 +60,13 @@ UI на http://localhost:5173, API на http://localhost:8000.
 
 ## Скриншоты
 
-| Дашборд | Список рынков |
+| Дашборд | Карточка рынка (прогноз, сигналы, риск, новости) |
 |---|---|
-| ![Дашборд](docs/screenshots/1_dashboard.png) | ![Рынки](docs/screenshots/2_markets.png) |
+| ![Дашборд](docs/screenshots/1_dashboard.png) | ![Карточка рынка](docs/screenshots/3_market_detail.png) |
 
-| Карточка рынка (прогноз, сигналы, риск, новости) | Эффективность: бэктест, калибровка, baseline |
+| Список рынков | Эффективность: бэктест, калибровка, baseline |
 |---|---|
-| ![Карточка рынка](docs/screenshots/3_market_detail.png) | ![Эффективность](docs/screenshots/4_performance.png) |
+| ![Рынки](docs/screenshots/2_markets.png) | ![Эффективность](docs/screenshots/4_performance.png) |
 
 Числа в карточке рынка (прогноз 0.0205, уверенность 67.6, риск 32.4) совпадают с сохранёнными в БД — сходимость проверяется разделом «Какие цифры должны сходиться».
 
